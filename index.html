@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Relatório de Divergência de Produtos</title>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #f4f6f8;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+      margin: 0;
+    }
+
+    .container {
+      background: white;
+      padding: 30px;
+      border-radius: 12px;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.1);
+      width: 500px;
+      text-align: center;
+    }
+
+    h2 {
+      margin-bottom: 20px;
+    }
+
+    input[type="file"] {
+      margin: 10px 0;
+      width: 100%;
+    }
+
+    button {
+      margin-top: 20px;
+      padding: 12px 20px;
+      border: none;
+      border-radius: 8px;
+      background-color: #4CAF50;
+      color: white;
+      font-size: 16px;
+      cursor: pointer;
+      width: 100%;
+    }
+
+    button:hover {
+      background-color: #45a049;
+    }
+
+    .status {
+      margin-top: 15px;
+      font-size: 14px;
+      color: #555;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h2>Relatório de Divergência de Quantidade</h2>
+
+    <label>Selecione o primeiro arquivo Excel:</label>
+    <input type="file" id="file1" accept=".xlsx,.xls" />
+
+    <label>Selecione o segundo arquivo Excel:</label>
+    <input type="file" id="file2" accept=".xlsx,.xls" />
+
+    <button onclick="processarArquivos()">Gerar Relatório de Divergências</button>
+
+    <div class="status" id="status"></div>
+  </div>
+
+  <script>
+    function lerArquivo(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          const data = new Uint8Array(e.target.result);
+          const workbook = XLSX.read(data, { type: 'array' });
+          const primeiraAba = workbook.Sheets[workbook.SheetNames[0]];
+          const json = XLSX.utils.sheet_to_json(primeiraAba);
+          resolve(json);
+        };
+        reader.onerror = reject;
+        reader.readAsArrayBuffer(file);
+      });
+    }
+
+    function normalizarTexto(texto) {
+      return texto ? texto.toString().trim().toLowerCase() : "";
+    }
+
+    async function processarArquivos() {
+      const status = document.getElementById('status');
+      const file1 = document.getElementById('file1').files[0];
+      const file2 = document.getElementById('file2').files[0];
+
+      if (!file1 || !file2) {
+        status.textContent = 'Por favor, selecione os dois arquivos Excel.';
+        return;
+      }
+
+      status.textContent = 'Processando arquivos...';
+
+      try {
+        const dados1 = await lerArquivo(file1);
+        const dados2 = await lerArquivo(file2);
+
+        const mapa1 = {};
+        const mapa2 = {};
+
+        dados1.forEach(prod => {
+          const codigo = normalizarTexto(prod['codigo de barras'] || prod['codigo'] || prod['barcode']);
+          if (codigo) {
+            mapa1[codigo] = {
+              descricao: prod['descrição'] || prod['descricao'] || '',
+              quantidade: Number(prod['quantidade'] || 0)
+            };
+          }
+        });
+
+        dados2.forEach(prod => {
+          const codigo = normalizarTexto(prod['codigo de barras'] || prod['codigo'] || prod['barcode']);
+          if (codigo) {
+            mapa2[codigo] = {
+              descricao: prod['descrição'] || prod['descricao'] || '',
+              quantidade: Number(prod['quantidade'] || 0)
+            };
+          }
+        });
+
+        const divergencias = [];
+
+        const todosCodigos = new Set([...Object.keys(mapa1), ...Object.keys(mapa2)]);
+
+        todosCodigos.forEach(codigo => {
+          const prod1 = mapa1[codigo];
+          const prod2 = mapa2[codigo];
+
+          const qtd1 = prod1 ? prod1.quantidade : 0;
+          const qtd2 = prod2 ? prod2.quantidade : 0;
+
+          if (qtd1 !== qtd2) {
+            divergencias.push({
+              'Código de Barras': codigo,
+              'Descrição': (prod1 && prod1.descricao) || (prod2 && prod2.descricao) || '',
+              'Qtd Arq1': qtd1,
+              'Qtd Arq2': qtd2,
+              'Diferença': qtd1 - qtd2
+            });
+          }
+        });
+
+        if (divergencias.length === 0) {
+          status.textContent = 'Nenhuma divergência encontrada.';
+          return;
+        }
+
+        const novaPlanilha = XLSX.utils.json_to_sheet(divergencias);
+        const novoWorkbook = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(novoWorkbook, novaPlanilha, 'Divergencias');
+
+        XLSX.writeFile(novoWorkbook, 'relatorio_divergencias.xlsx');
+
+        status.textContent = 'Relatório gerado com sucesso!';
+      } catch (erro) {
+        console.error(erro);
+        status.textContent = 'Erro ao processar os arquivos.';
+      }
+    }
+  </script>
+</body>
+</html>
