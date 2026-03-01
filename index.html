@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Relatório de Divergência de Produtos</title>
+  <title>Relatório de Divergência</title>
   <script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>
   <style>
     body {
       font-family: Arial, sans-serif;
-      background: #f4f6f8;
+      background: black;
       display: flex;
       justify-content: center;
       align-items: center;
@@ -19,7 +19,7 @@
     .container {
       background: white;
       padding: 30px;
-      border-radius: 12px;
+      border-radius: 20px;
       box-shadow: 0 10px 25px rgba(0, 0, 0, 0.1);
       width: 500px;
       text-align: center;
@@ -47,7 +47,7 @@
     }
 
     button:hover {
-      background-color: #45a049;
+      background-color: black;
     }
 
     .status {
@@ -59,7 +59,7 @@
 </head>
 <body>
   <div class="container">
-    <h2>Relatório de Divergência de Quantidade</h2>
+    <h2>Relatório de Divergência</h2>
 
     <label>Selecione o primeiro arquivo Excel:</label>
     <input type="file" id="file1" accept=".xlsx,.xls" />
@@ -80,16 +80,17 @@
           const data = new Uint8Array(e.target.result);
           const workbook = XLSX.read(data, { type: 'array' });
           const primeiraAba = workbook.Sheets[workbook.SheetNames[0]];
-          const json = XLSX.utils.sheet_to_json(primeiraAba);
-          resolve(json);
+          // Lê como matriz (linhas/colunas) ignorando o cabeçalho
+          const matriz = XLSX.utils.sheet_to_json(primeiraAba, { header: 1, raw: true });
+          resolve(matriz);
         };
         reader.onerror = reject;
         reader.readAsArrayBuffer(file);
       });
     }
 
-    function normalizarTexto(texto) {
-      return texto ? texto.toString().trim().toLowerCase() : "";
+    function normalizarTexto(valor) {
+      return valor ? valor.toString().trim() : "";
     }
 
     async function processarArquivos() {
@@ -111,50 +112,58 @@
         const mapa1 = {};
         const mapa2 = {};
 
-        dados1.forEach(prod => {
-          const codigo = normalizarTexto(prod['codigo de barras'] || prod['codigo'] || prod['barcode']);
+        // Arquivo 1: Coluna 1 = Código | Coluna 2 = Descrição | Coluna 3 = Quantidade
+        for (let i = 1; i < dados1.length; i++) {
+          const linha = dados1[i];
+          if (!linha) continue;
+
+          const codigo = normalizarTexto(linha[0]); // Coluna 1
+          const descricao = linha[1] ? linha[1].toString() : ""; // Coluna 2
+          const quantidade = Number(linha[2] || 0); // Coluna 3
+
           if (codigo) {
             mapa1[codigo] = {
-              descricao: prod['descrição'] || prod['descricao'] || '',
-              quantidade: Number(prod['quantidade'] || 0)
+              quantidade: quantidade,
+              descricao: descricao
             };
           }
-        });
+        }
 
-        dados2.forEach(prod => {
-          const codigo = normalizarTexto(prod['codigo de barras'] || prod['codigo'] || prod['barcode']);
+        // Arquivo 2: Coluna 1 = Código | Coluna 3 = Quantidade
+        for (let i = 1; i < dados2.length; i++) {
+          const linha = dados2[i];
+          if (!linha) continue;
+
+          const codigo = normalizarTexto(linha[0]); // Coluna 1
+          const quantidade = Number(linha[2] || 0); // Coluna 3
+
           if (codigo) {
-            mapa2[codigo] = {
-              descricao: prod['descrição'] || prod['descricao'] || '',
-              quantidade: Number(prod['quantidade'] || 0)
-            };
+            mapa2[codigo] = quantidade;
           }
-        });
+        }
 
         const divergencias = [];
-
         const todosCodigos = new Set([...Object.keys(mapa1), ...Object.keys(mapa2)]);
 
         todosCodigos.forEach(codigo => {
           const prod1 = mapa1[codigo];
-          const prod2 = mapa2[codigo];
-
           const qtd1 = prod1 ? prod1.quantidade : 0;
-          const qtd2 = prod2 ? prod2.quantidade : 0;
+          const qtd2 = mapa2[codigo] !== undefined ? mapa2[codigo] : 0;
+          const descricao = prod1 ? prod1.descricao : ""; // Sempre puxa do primeiro arquivo
 
           if (qtd1 !== qtd2) {
             divergencias.push({
-              'Código de Barras': codigo,
-              'Descrição': (prod1 && prod1.descricao) || (prod2 && prod2.descricao) || '',
-              'Qtd Arq1': qtd1,
-              'Qtd Arq2': qtd2,
+              'Código de Barras (Coluna 1)': codigo,
+              'Descrição (Arquivo 1 - Coluna 2)': descricao,
+              'Quantidade Arquivo 1 (Coluna 3)': qtd1,
+              'Quantidade Arquivo 2 (Coluna 3)': qtd2,
               'Diferença': qtd1 - qtd2
             });
           }
         });
 
         if (divergencias.length === 0) {
-          status.textContent = 'Nenhuma divergência encontrada.';
+          status.textContent = 'Nenhuma divergência encontrada entre a coluna 1 e coluna 3.';
           return;
         }
 
@@ -164,7 +173,7 @@
 
         XLSX.writeFile(novoWorkbook, 'relatorio_divergencias.xlsx');
 
-        status.textContent = 'Relatório gerado com sucesso!';
+        status.textContent = 'Relatório gerado com sucesso! (Com descrição do Arquivo 1)';
       } catch (erro) {
         console.error(erro);
         status.textContent = 'Erro ao processar os arquivos.';
@@ -173,3 +182,4 @@
   </script>
 </body>
 </html>
+
